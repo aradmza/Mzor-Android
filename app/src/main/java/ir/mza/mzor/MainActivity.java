@@ -2,6 +2,10 @@ package ir.mza.mzor;
 
 import android.Manifest;
 import android.annotation.SuppressLint;
+import android.app.AlarmManager;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
 import android.app.Activity;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
@@ -47,6 +51,7 @@ import ir.myket.billingclient.IabHelper;
 public class MainActivity extends AppCompatActivity {
 
     private static final String SITE_URL = "https://mzaai.ir/";
+    private static final String APP_VERSION = "1.5.2";
     private static final String[] PLAN_SKUS = {
             "pup_plan", "wolf_plan", "alpha_plan",
             "pup_12m", "wolf_12m", "alpha_12m"
@@ -81,6 +86,9 @@ public class MainActivity extends AppCompatActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        if (android.os.Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(this, android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            ActivityCompat.requestPermissions(this, new String[]{android.Manifest.permission.POST_NOTIFICATIONS}, 2004);
+        }
         setContentView(R.layout.activity_main);
         webView = findViewById(R.id.webview);
         progressBar = findViewById(R.id.progress);
@@ -90,6 +98,7 @@ public class MainActivity extends AppCompatActivity {
         CookieManager cookies = CookieManager.getInstance();
         cookies.setAcceptCookie(true);
         cookies.setAcceptThirdPartyCookies(webView, true);
+        cookies.flush();
 
         WebSettings settings = webView.getSettings();
         settings.setJavaScriptEnabled(true);
@@ -103,6 +112,8 @@ public class MainActivity extends AppCompatActivity {
         settings.setSupportMultipleWindows(true);
         settings.setMixedContentMode(WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE);
         settings.setAllowFileAccess(true);
+        settings.setCacheMode(WebSettings.LOAD_NO_CACHE);
+        webView.clearCache(true);
 
         if (WebViewFeature.isFeatureSupported(WebViewFeature.FORCE_DARK)) {
             WebSettingsCompat.setForceDark(settings, WebSettingsCompat.FORCE_DARK_AUTO);
@@ -198,7 +209,7 @@ public class MainActivity extends AppCompatActivity {
             showOffline();
             return;
         }
-        if (hasMicPermission()) webView.loadUrl(SITE_URL);
+        if (hasMicPermission()) webView.loadUrl(SITE_URL + "?app=" + APP_VERSION);
         else ActivityCompat.requestPermissions(this, new String[]{Manifest.permission.RECORD_AUDIO}, REQ_MIC_ON_START);
     }
 
@@ -496,7 +507,7 @@ public class MainActivity extends AppCompatActivity {
             return;
         }
         hideOffline();
-        if (!pageLoaded) webView.loadUrl(SITE_URL);
+        if (!pageLoaded) webView.loadUrl(SITE_URL + "?app=" + APP_VERSION);
         else webView.reload();
     }
 
@@ -520,7 +531,7 @@ public class MainActivity extends AppCompatActivity {
         boolean granted = anyGranted(grantResults);
         if (requestCode == REQ_MIC_ON_START) {
             if (!granted) Toast.makeText(this, R.string.mic_denied, Toast.LENGTH_LONG).show();
-            webView.loadUrl(SITE_URL);
+            webView.loadUrl(SITE_URL + "?app=" + APP_VERSION);
             return;
         }
         if (requestCode == REQ_WEB_PERMISSIONS && pendingWebPermissionRequest != null) {
@@ -575,6 +586,12 @@ public class MainActivity extends AppCompatActivity {
     }
 
     @Override
+    protected void onStop() {
+        CookieManager.getInstance().flush();
+        super.onStop();
+    }
+
+    @Override
     protected void onDestroy() {
         CookieManager.getInstance().flush();
         if (networkCallback != null) {
@@ -587,6 +604,11 @@ public class MainActivity extends AppCompatActivity {
 
     private class AppBridge {
         @JavascriptInterface
+        public void flushCookies() {
+            CookieManager.getInstance().flush();
+        }
+
+        @JavascriptInterface
         public void purchase(String sku) {
             if (!isKnownSku(sku)) return;
             final String product = sku.trim();
@@ -596,6 +618,26 @@ public class MainActivity extends AppCompatActivity {
         @JavascriptInterface
         public void requestLocation() {
             runOnUiThread(() -> requestLocationFromApp());
+        }
+
+        @JavascriptInterface
+        public void scheduleReminder(String id, String title, String whenMs, String repeat) {
+            try {
+                long when = Long.parseLong(whenMs);
+                int req = Math.abs(id.hashCode());
+                Intent intent = new Intent(MainActivity.this, ReminderReceiver.class);
+                intent.putExtra("title", title);
+                intent.putExtra("id", id);
+                intent.putExtra("repeat", repeat == null ? "" : repeat);
+                PendingIntent pi = PendingIntent.getBroadcast(MainActivity.this, req, intent, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+                AlarmManager am = (AlarmManager) getSystemService(ALARM_SERVICE);
+                if (am == null) return;
+                if (android.os.Build.VERSION.SDK_INT >= 23) {
+                    am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, when, pi);
+                } else {
+                    am.setExact(AlarmManager.RTC_WAKEUP, when, pi);
+                }
+            } catch (Exception ignored) {}
         }
     }
 }

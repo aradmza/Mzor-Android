@@ -44,6 +44,10 @@
         </activity>
 
         <receiver
+            android:name=".ReminderReceiver"
+            android:exported="false" />
+
+        <receiver
             android:name=".TimeWidgetProvider"
             android:exported="true"
             android:label="@string/widget_time_name">
