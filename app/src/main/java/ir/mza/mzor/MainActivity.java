@@ -51,7 +51,7 @@ import ir.myket.billingclient.IabHelper;
 public class MainActivity extends AppCompatActivity {
 
     private static final String SITE_URL = "https://mzaai.ir/";
-    private static final String APP_VERSION = "1.5.2";
+    private static final String APP_VERSION = "1.5.4";
     private static final String[] PLAN_SKUS = {
             "pup_plan", "wolf_plan", "alpha_plan",
             "pup_12m", "wolf_12m", "alpha_12m"
@@ -221,6 +221,8 @@ public class MainActivity extends AppCompatActivity {
                 + "function sku(plan,days){plan=String(plan||'');days=Number(days)||30;"
                 + "if(plan!=='pup'&&plan!=='wolf'&&plan!=='alpha')return '';"
                 + "return days>=180?plan+'_12m':plan+'_plan';}"
+                + "function hideBazaar(){document.querySelectorAll('a[href*=\"cafebazaar\"],a[title=\"بازار\"]').forEach(function(a){a.remove();});}"
+                + "hideBazaar();new MutationObserver(hideBazaar).observe(document.documentElement,{childList:true,subtree:true});"
                 + "if(typeof startPayment==='function'&&!startPayment.__mza){"
                 + "var orig=startPayment;"
                 + "startPayment=function(pid,days,btn){var s=sku(pid,days);"
@@ -258,6 +260,17 @@ public class MainActivity extends AppCompatActivity {
 
     private boolean handleUrl(WebView view, Uri uri) {
         if (uri == null) return false;
+        String scheme = uri.getScheme();
+        if ("myket".equalsIgnoreCase(scheme)) {
+            try {
+                Intent intent = new Intent(Intent.ACTION_VIEW, uri);
+                intent.setPackage("ir.mservices.market");
+                startActivity(intent);
+            } catch (Exception e) {
+                try { startActivity(new Intent(Intent.ACTION_VIEW, uri)); } catch (Exception ignored) {}
+            }
+            return true;
+        }
         if (isBankGateway(uri)) {
             String sku = skuFrom(uri);
             if (sku == null) sku = pendingSku;
@@ -265,12 +278,43 @@ public class MainActivity extends AppCompatActivity {
             else startMyketPurchase(sku);
             return true;
         }
-        String scheme = uri.getScheme();
         if ("http".equalsIgnoreCase(scheme) || "https".equalsIgnoreCase(scheme)) {
+            String host = uri.getHost();
+            if (host != null && host.toLowerCase().contains("cafebazaar")) return true;
+            String myketId = myketIdFor(host);
+            if (myketId != null) {
+                openMyket(myketId);
+                return true;
+            }
             if (view != null) view.loadUrl(uri.toString());
             return true;
         }
         return true;
+    }
+
+    private String myketIdFor(String host) {
+        if (host == null) return null;
+        host = host.toLowerCase();
+        if (host.contains("cafebazaar")) return null;
+        if (host.contains("digikala")) return "com.digikala";
+        if (host.contains("aparat")) return "com.aparat";
+        if (host.contains("filimo")) return "com.sabaidea.filimo";
+        if (host.contains("snapp")) return "cab.snapp.passenger";
+        if (host.contains("divar")) return "ir.divar";
+        if (host.contains("torob")) return "ir.torob";
+        if (host.contains("namava")) return "com.namava.tv";
+        return null;
+    }
+
+    private void openMyket(String packageId) {
+        Uri uri = Uri.parse("myket://details?id=" + packageId);
+        try {
+            Intent intent = new Intent(Intent.ACTION_VIEW, uri);
+            intent.setPackage("ir.mservices.market");
+            startActivity(intent);
+        } catch (Exception e) {
+            try { startActivity(new Intent(Intent.ACTION_VIEW, uri)); } catch (Exception ignored) {}
+        }
     }
 
     private boolean isBankGateway(Uri uri) {
@@ -353,9 +397,23 @@ public class MainActivity extends AppCompatActivity {
 
     private void notifySite(boolean success, String sku, String token, String orderId, String signedData, String signature) {
         if (webView == null) return;
-        webView.evaluateJavascript("window.dispatchEvent(new CustomEvent('mza-myket-purchase',{detail:{success:"
-                + success + ",sku:'" + jsQuote(sku) + "',token:'" + jsQuote(token) + "',orderId:'" + jsQuote(orderId)
-                + "',signedData:'" + jsQuote(signedData) + "',signature:'" + jsQuote(signature) + "'}}));", null);
+        String json = "{\"success\":" + success
+                + ",\"sku\":" + jsonString(sku)
+                + ",\"token\":" + jsonString(token)
+                + ",\"orderId\":" + jsonString(orderId)
+                + ",\"signedData\":" + jsonString(signedData)
+                + ",\"signature\":" + jsonString(signature) + "}";
+        webView.evaluateJavascript("window.dispatchEvent(new CustomEvent('mza-myket-purchase',{detail:" + json + "}));", null);
+    }
+
+    private String jsonString(String value) {
+        if (value == null) return "\"\"";
+        String escaped = value
+                .replace("\\", "\\\\")
+                .replace("\"", "\\\"")
+                .replace("\n", "\\n")
+                .replace("\r", "\\r");
+        return "\"" + escaped + "\"";
     }
 
     private void notifyLocation(boolean granted, Double lat, Double lng) {
