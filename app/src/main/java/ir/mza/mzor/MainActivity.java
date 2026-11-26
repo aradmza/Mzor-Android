@@ -51,7 +51,7 @@ import ir.myket.billingclient.IabHelper;
 public class MainActivity extends AppCompatActivity {
 
     private static final String SITE_URL = "https://mzaai.ir/";
-    private static final String APP_VERSION = "1.5.5";
+    private static final String APP_VERSION = "1.5.6";
     private static final String[] PLAN_SKUS = {
             "pup_plan", "wolf_plan", "alpha_plan",
             "pup_12m", "wolf_12m", "alpha_12m"
