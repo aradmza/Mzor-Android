@@ -51,7 +51,7 @@ import ir.myket.billingclient.IabHelper;
 public class MainActivity extends AppCompatActivity {
 
     private static final String SITE_URL = "https://mzaai.ir/";
-    private static final String APP_VERSION = "1.5.4";
+    private static final String APP_VERSION = "1.5.5";
     private static final String[] PLAN_SKUS = {
             "pup_plan", "wolf_plan", "alpha_plan",
             "pup_12m", "wolf_12m", "alpha_12m"
@@ -80,6 +80,7 @@ public class MainActivity extends AppCompatActivity {
     private boolean purchaseInFlight;
     private String pendingSku;
     private String billingError;
+    private ir.myket.billingclient.util.Purchase pendingConsume;
     private ConnectivityManager.NetworkCallback networkCallback;
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -221,8 +222,22 @@ public class MainActivity extends AppCompatActivity {
                 + "function sku(plan,days){plan=String(plan||'');days=Number(days)||30;"
                 + "if(plan!=='pup'&&plan!=='wolf'&&plan!=='alpha')return '';"
                 + "return days>=180?plan+'_12m':plan+'_plan';}"
-                + "function hideBazaar(){document.querySelectorAll('a[href*=\"cafebazaar\"],a[title=\"بازار\"]').forEach(function(a){a.remove();});}"
-                + "hideBazaar();new MutationObserver(hideBazaar).observe(document.documentElement,{childList:true,subtree:true});"
+                + "function fixHomeLinks(){"
+                + "document.querySelectorAll('a').forEach(function(a){"
+                + "var h=(a.getAttribute('href')||'')+ ' ' +(a.getAttribute('title')||'')+ ' ' +(a.getAttribute('alt')||'');"
+                + "h=h.toLowerCase();"
+                + "if(h.indexOf('cafebazaar')>=0||h.indexOf('بازار')>=0){a.remove();return;}"
+                + "var id='';"
+                + "if(h.indexOf('digikala')>=0)id='com.digikala';"
+                + "else if(h.indexOf('aparat')>=0)id='com.aparat';"
+                + "else if(h.indexOf('filimo')>=0)id='com.sabaidea.filimo';"
+                + "else if(h.indexOf('snapp')>=0)id='cab.snapp.passenger';"
+                + "else if(h.indexOf('divar')>=0)id='ir.divar';"
+                + "else if(h.indexOf('torob')>=0)id='ir.torob';"
+                + "else if(h.indexOf('namava')>=0)id='com.namava.tv';"
+                + "if(id){a.setAttribute('href','myket://details?id='+id);a.removeAttribute('target');}"
+                + "});}"
+                + "fixHomeLinks();new MutationObserver(fixHomeLinks).observe(document.documentElement,{childList:true,subtree:true});"
                 + "if(typeof startPayment==='function'&&!startPayment.__mza){"
                 + "var orig=startPayment;"
                 + "startPayment=function(pid,days,btn){var s=sku(pid,days);"
@@ -392,7 +407,17 @@ public class MainActivity extends AppCompatActivity {
 
     private void notifyPurchase(ir.myket.billingclient.util.Purchase info) {
         if (info == null) return;
+        pendingConsume = info;
         notifySite(true, info.getSku(), info.getToken(), info.getOrderId(), info.getOriginalJson(), info.getSignature());
+    }
+
+    private void consumePending() {
+        if (billingHelper == null || pendingConsume == null) return;
+        final ir.myket.billingclient.util.Purchase item = pendingConsume;
+        pendingConsume = null;
+        try {
+            billingHelper.consumeAsync(item, (purchase, result) -> {});
+        } catch (Exception ignored) {}
     }
 
     private void notifySite(boolean success, String sku, String token, String orderId, String signedData, String signature) {
@@ -671,6 +696,11 @@ public class MainActivity extends AppCompatActivity {
             if (!isKnownSku(sku)) return;
             final String product = sku.trim();
             runOnUiThread(() -> startMyketPurchase(product));
+        }
+
+        @JavascriptInterface
+        public void consumeLast() {
+            runOnUiThread(() -> consumePending());
         }
 
         @JavascriptInterface
